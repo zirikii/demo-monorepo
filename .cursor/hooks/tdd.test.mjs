@@ -622,6 +622,62 @@ describe("main", () => {
       /reason: not_completed/,
     );
   });
+
+  it("stays silent in a multi-root window when the subagent did not touch this root", () => {
+    const root = tmpRoot("tdd-multiroot-");
+    fs.mkdirSync(path.join(root, "apps/atlassian/src/test"), { recursive: true });
+    fs.writeFileSync(path.join(root, "apps/atlassian/src/test/leftover.test.ts"), "red\n");
+    initGitRepo(root);
+    const payload = {
+      subagent_type: "test-writer",
+      workspace_roots: [root, "/elsewhere/other-repo"],
+    };
+    main("start", JSON.stringify({ ...payload, hook_event_name: "subagentStart" }), { root });
+
+    const out = main(
+      "stop",
+      JSON.stringify({ ...payload, hook_event_name: "subagentStop", status: "completed" }),
+      {
+        root,
+        suite: () => {
+          throw new Error("suite must not run");
+        },
+      },
+    );
+
+    assert.deepEqual(out.response, {});
+    assert.equal(out.record.reason, "other_workspace_root");
+    assert.equal(fs.existsSync(path.join(root, ".cursor/hooks/last-run.md")), false);
+  });
+
+  it("still routes in a multi-root window when the subagent changed this root", () => {
+    const root = tmpRoot("tdd-multiroot-");
+    const testFile = "apps/atlassian/src/test/format.test.ts";
+    fs.mkdirSync(path.join(root, "apps/atlassian/src/test"), { recursive: true });
+    initGitRepo(root);
+    const payload = {
+      subagent_type: "test-writer",
+      workspace_roots: ["/elsewhere/other-repo", root],
+    };
+    main("start", JSON.stringify({ ...payload, hook_event_name: "subagentStart" }), { root });
+    fs.writeFileSync(path.join(root, testFile), "expect(true).toBe(false);\n");
+
+    const out = main(
+      "stop",
+      JSON.stringify({ ...payload, hook_event_name: "subagentStop", status: "completed" }),
+      {
+        root,
+        suite: () => ({
+          cmd: "apps/atlassian/node_modules/.bin/vitest run",
+          status: 1,
+          log: " FAIL  src/test/format.test.ts > slugify\n",
+        }),
+      },
+    );
+
+    assert.equal(out.record.reason, "writer_red");
+    assert.deepEqual(out.record.files, [testFile]);
+  });
 });
 
 describe("runSuite", () => {
@@ -632,6 +688,21 @@ describe("runSuite", () => {
     assert.equal(run.cmd, "skipped");
     assert.equal(run.status, 0);
     assert.match(run.log, /No dirty files under apps\/ or packages\//);
+  });
+
+  it("skips a dirty workspace package that has no test script", () => {
+    const root = tmpRoot("tdd-suite-");
+    fs.mkdirSync(path.join(root, "packages/ui/src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, "packages/ui/package.json"),
+      JSON.stringify({ name: "@demo/ui", scripts: { typecheck: "tsc --noEmit" } }),
+    );
+    fs.writeFileSync(path.join(root, "packages/ui/src/cn.ts"), "export {};\n");
+    initGitRepo(root);
+    const run = runSuite(root);
+    assert.equal(run.status, 0);
+    assert.equal(run.cmd, "skip packages/ui");
+    assert.match(run.log, /packages\/ui has no test script/);
   });
 });
 

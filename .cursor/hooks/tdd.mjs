@@ -20,6 +20,7 @@ export function parseHookInput(raw) {
     loopCount: input.loop_count ?? null,
     payloadFiles: files,
     hookEventName: String(input.hook_event_name || ""),
+    workspaceRoots: Array.isArray(input.workspace_roots) ? input.workspace_roots.map(String) : [],
   };
 }
 
@@ -310,15 +311,24 @@ export function projectsFromFiles(files) {
   return projects;
 }
 
-function packageName(root, project) {
+function readPackageJson(root, project) {
   const file = path.join(root, project, "package.json");
   if (!fs.existsSync(file)) return null;
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    return typeof parsed.name === "string" && parsed.name ? parsed.name : null;
+    return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
+}
+
+function packageName(root, project) {
+  const parsed = readPackageJson(root, project);
+  return typeof parsed?.name === "string" && parsed.name ? parsed.name : null;
+}
+
+function hasTestScript(root, project) {
+  const parsed = readPackageJson(root, project);
+  return !parsed || typeof parsed.scripts?.test === "string";
 }
 
 function runProject(root, project) {
@@ -330,6 +340,9 @@ function runProject(root, project) {
     const cmd = `${project}/node_modules/.bin/vitest run`;
     const result = spawnSync(localVitest, ["run"], { cwd: projectDir, encoding: "utf8" });
     return { cmd, status: result.status ?? 1, log: (result.stdout || "") + (result.stderr || "") };
+  }
+  if (!hasTestScript(root, project)) {
+    return { cmd: `skip ${project}`, status: 0, log: `${project} has no test script. Skipped.` };
   }
   const name = packageName(root, project);
   if (name && fs.existsSync(rootPnpm)) {
@@ -381,7 +394,8 @@ function writeLastRun(root, markdown) {
 }
 
 export function main(mode, raw, { root, stamp, suite = runSuite } = {}) {
-  root = root || process.env.CURSOR_PROJECT_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  // Multi-root windows load every root's hooks.json, so CURSOR_PROJECT_DIR may name another repo.
+  root = root || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   stamp = stamp || new Date().toISOString();
   const parsed = parseHookInput(raw);
   if (!MATCHER.test(parsed.type)) return null;
@@ -392,6 +406,16 @@ export function main(mode, raw, { root, stamp, suite = runSuite } = {}) {
   if (mode === "start") {
     writeSnapshot(root, { type: parsed.type, files: gitFiles, stamp });
     return { record: { type: parsed.type, trigger, hookEventName: parsed.hookEventName }, response: { permission: "allow" } };
+  }
+
+  if (parsed.workspaceRoots.length > 1) {
+    const snapshot = readSnapshot(root);
+    if (snapshot && !filesChangedSinceSnapshot(root, gitFiles, snapshot).length) {
+      return {
+        record: { type: parsed.type, trigger, hookEventName: parsed.hookEventName, reason: "other_workspace_root" },
+        response: {},
+      };
+    }
   }
 
   if (parsed.status && parsed.status !== "completed") {
