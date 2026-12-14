@@ -34,7 +34,7 @@ pnpm dev:optus
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `CURSOR_API_KEY` | for live dispatch | Server-only (no `VITE_` prefix). Used by `@cursor/sdk` in Vite middleware. |
-| `CURSOR_REPO_URL` | optional | Defaults to this monorepo |
+| `CURSOR_REPO_URL` | optional | Defaults to `https://github.com/flylo/richard-demo-monorepo` |
 | `CURSOR_STARTING_REF` | optional | Defaults to `main` |
 | `CURSOR_MODEL` | optional | Defaults to `composer-2.5` |
 

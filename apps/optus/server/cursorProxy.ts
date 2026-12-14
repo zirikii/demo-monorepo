@@ -36,7 +36,7 @@ function getConfig(server: ViteDevServer) {
     repoUrl:
       env.CURSOR_REPO_URL ||
       process.env.CURSOR_REPO_URL ||
-      "https://github.com/zirikii/demo-monorepo",
+      "https://github.com/flylo/richard-demo-monorepo",
     startingRef: env.CURSOR_STARTING_REF || process.env.CURSOR_STARTING_REF || "main",
     modelId: env.CURSOR_MODEL || process.env.CURSOR_MODEL || "composer-2.5",
   };

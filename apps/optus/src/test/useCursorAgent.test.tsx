@@ -15,7 +15,7 @@ function mockHealthOk() {
       ok: true,
       configured: true,
       me: { apiKeyName: "test-key" },
-      repoUrl: "https://github.com/zirikii/demo-monorepo",
+      repoUrl: "https://github.com/flylo/richard-demo-monorepo",
       startingRef: "main",
     }),
     { status: 200, headers: { "Content-Type": "application/json" } },
